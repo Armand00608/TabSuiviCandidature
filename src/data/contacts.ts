@@ -16,42 +16,23 @@ export interface ContactLead {
 export const linkedinSearch = (keywords: string) =>
   `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(keywords)}`;
 
+/**
+ * Pistes « Offre » retirées du suivi « Stage 2027 » en v4 : seules les
+ * candidatures spontanées sont conservées.
+ */
+export const REMOVED_STAGE_OFFERS = [
+  'Enedis',
+  'BPCE Infogérance & Technologies',
+  'ASN',
+  'CEA',
+  'Hager',
+  'Capgemini',
+  'Astek',
+  'CA-TS Crédit Agricole',
+];
+
 /** Contacts tels qu'ajoutés en v2 (lien LinkedIn seul). */
 export const STAGE_LINKEDIN_CONTACTS: Record<string, ContactLead> = {
-  // Offres de grands groupes : le bon interlocuteur est le recruteur ou le manager de l'offre.
-  Enedis: {
-    contactName: 'Recruteur·se de l’offre (à identifier)',
-    contactInfo: linkedinSearch('Enedis chargé de recrutement Alpes'),
-  },
-  'BPCE Infogérance & Technologies': {
-    contactName: 'Thibaud Passet',
-    contactInfo: linkedinSearch('Thibaud Passet BPCE'),
-  },
-  ASN: {
-    contactName: 'Responsable du stage (à identifier)',
-    contactInfo: linkedinSearch('ASNR Les Ulis systèmes d’information'),
-  },
-  CEA: {
-    contactName: 'Responsable du stage (à identifier)',
-    contactInfo: linkedinSearch('CEA Le Bourget-du-Lac données'),
-  },
-  Hager: {
-    contactName: 'Manager Data Excellence (à identifier)',
-    contactInfo: linkedinSearch('Hager Group Data Excellence Obernai'),
-  },
-  Capgemini: {
-    contactName: 'Manager Data Engineering Grenoble (à identifier)',
-    contactInfo: linkedinSearch('Capgemini Grenoble data engineering manager'),
-  },
-  Astek: {
-    contactName: 'Chargé·e de recrutement stages (à identifier)',
-    contactInfo: linkedinSearch('Astek talent acquisition stage'),
-  },
-  'CA-TS Crédit Agricole': {
-    contactName: 'Manager Data Engineering (à identifier)',
-    contactInfo: linkedinSearch('CA-TS Crédit Agricole data engineering manager'),
-  },
-
   // Candidatures spontanées : nom identifié par recherche publique.
   Soget: {
     contactName: 'Julien Prével – Directeur général (ex-responsable SI)',

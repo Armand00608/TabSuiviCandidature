@@ -7,9 +7,9 @@ import type { AppData, Application, AutomationSettings, StatusCategory, Tracker,
 import { createTracker } from '@/domain/templates';
 import { isValidISODate } from '@/lib/dates';
 import { uid } from '@/lib/id';
-import { STAGE_CONTACTS, STAGE_LINKEDIN_CONTACTS, STAGE_NEXT_ACTION_UPDATES } from '@/data/contacts';
+import { REMOVED_STAGE_OFFERS, STAGE_CONTACTS, STAGE_LINKEDIN_CONTACTS, STAGE_NEXT_ACTION_UPDATES } from '@/data/contacts';
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 const CATEGORIES: StatusCategory[] = ['todo', 'waiting', 'active', 'positive', 'rejected', 'closed'];
 const TONES: Tone[] = ['neutral', 'info', 'warning', 'success', 'danger', 'accent'];
@@ -116,6 +116,7 @@ function migrate(raw: Raw): Raw {
   }
   if (version < 2) raw = addStageContacts(raw);
   else if (version < 3) raw = addStageEmails(raw);
+  if (version < 4) raw = removeStageOffers(raw);
   return raw;
 }
 
@@ -199,5 +200,21 @@ function addStageEmails(raw: Raw): Raw {
       history: [...history, { id: uid('h'), at: now, kind: 'auto', message: 'Email probable ajouté au contact' }],
     };
   });
+  return { ...raw, applications };
+}
+
+/**
+ * v3 -> v4 : retire du suivi de stage les 8 pistes « Offre » du tableau
+ * d'origine, pour ne garder que les candidatures spontanées. Une offre
+ * ajoutée à la main pour une autre entreprise est conservée.
+ */
+function removeStageOffers(raw: Raw): Raw {
+  if (!Array.isArray(raw.trackers) || !Array.isArray(raw.applications)) return raw;
+  const stageTrackers = new Set(raw.trackers.filter(isObj).filter((t) => t.kind === 'stage').map((t) => t.id));
+  const norm = (v: unknown) => str(v).trim().toLowerCase();
+  const removed = new Set(REMOVED_STAGE_OFFERS.map(norm));
+  const applications = raw.applications.filter(
+    (a) => !(isObj(a) && stageTrackers.has(a.trackerId) && norm(a.type) === 'offre' && removed.has(norm(a.company))),
+  );
   return { ...raw, applications };
 }

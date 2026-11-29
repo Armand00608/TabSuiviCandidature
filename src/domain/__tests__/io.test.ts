@@ -60,7 +60,8 @@ describe('import de tableau', () => {
 describe('schéma', () => {
   it('les données de démarrage sont valides et stables', () => {
     const seed = buildSeedData();
-    expect(seed.applications).toHaveLength(23);
+    expect(seed.applications).toHaveLength(15);
+    expect(seed.applications.every((a) => a.type === 'Spontanée')).toBe(true);
     expect(normalizeAppData(JSON.parse(JSON.stringify(seed)))).toEqual(seed);
   });
 
@@ -70,7 +71,7 @@ describe('schéma', () => {
     raw.applications[0].trackerId = 'inexistant';
     raw.applications[1].statusId = 'nope';
     const data = normalizeAppData(raw);
-    expect(data.applications).toHaveLength(22);
+    expect(data.applications).toHaveLength(14);
     expect(data.applications[0].statusId).toBe('a_contacter');
   });
 
@@ -117,7 +118,7 @@ describe('migration v1 -> v2 : contacts du stage', () => {
   it('ajoute les contacts sans écraser ce qui est renseigné', () => {
     const { applications, schemaVersion } = normalizeAppData(v1());
     const get = (c: string) => applications.find((a) => a.company === c)!;
-    expect(schemaVersion).toBe(3);
+    expect(schemaVersion).toBe(4);
     expect(applications.every((a) => a.contactInfo.includes('https://www.linkedin.com/'))).toBe(true);
     expect(get('Zama').contactInfo).toMatch(/^pascal\.paillier@zama\.ai /);
     expect(get('Wiremind').contactName).toContain('Constant Roques');
@@ -148,7 +149,7 @@ describe('migration v2 -> v3 : emails probables', () => {
     const get = (c: string) => applications.find((a) => a.company === c)!;
     expect(get('Zama').contactInfo).toMatch(/^pascal\.paillier@zama\.ai \(à vérifier\) https:\/\/www\.linkedin\.com\//);
     expect(get('Astran').contactInfo).toBe('saisi@main.fr');
-    expect(get('Enedis').contactInfo).toBe(STAGE_LINKEDIN_CONTACTS.Enedis.contactInfo);
+    expect(get('Didomi').contactInfo).toBe(STAGE_LINKEDIN_CONTACTS.Didomi.contactInfo);
   });
 
   it('découpe les coordonnées en liens cliquables', () => {
@@ -157,5 +158,30 @@ describe('migration v2 -> v3 : emails probables', () => {
       { text: '(à vérifier)', href: null },
       { text: 'https://www.linkedin.com/x', href: 'https://www.linkedin.com/x' },
     ]);
+  });
+});
+
+describe('migration v3 -> v4 : retrait des offres', () => {
+  const v3 = () => {
+    const data = buildSeedData({ today: '2026-11-17', now: '2026-11-17T10:00:00.000Z' });
+    const tracker = data.trackers[0];
+    const clock = { today: '2026-11-17', now: '2026-11-17T10:00:00.000Z' };
+    const apps = [
+      ...data.applications,
+      createApplication(tracker, { company: 'Enedis', type: 'Offre', position: 'Dev' }, clock),
+      createApplication(tracker, { company: 'CEA', type: 'Offre', position: 'Données' }, clock),
+      createApplication(tracker, { company: 'Autre SA', type: 'Offre', position: 'Ajoutée à la main' }, clock),
+    ];
+    return JSON.parse(JSON.stringify({ ...data, schemaVersion: 3, applications: apps }));
+  };
+
+  it('retire les offres du tableau d’origine et garde le reste', () => {
+    const { applications, schemaVersion } = normalizeAppData(v3());
+    const companies = applications.map((a) => a.company);
+    expect(schemaVersion).toBe(4);
+    expect(companies).not.toContain('Enedis');
+    expect(companies).not.toContain('CEA');
+    expect(companies).toContain('Autre SA');
+    expect(applications.filter((a) => a.type === 'Spontanée')).toHaveLength(15);
   });
 });
