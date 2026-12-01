@@ -2,7 +2,7 @@
 
 Site pour suivre ses candidatures (stage, alternance, emploi…), avec **plusieurs suivis indépendants** et des **relances automatiques**.
 
-Au premier lancement, le suivi « Stage 2027 » est pré-rempli avec les 15 candidatures spontanées du tableau d'origine (les 8 pistes « Offre » ont été retirées, migration v4).
+Au premier lancement, le suivi « Stage 2027 » est pré-rempli avec les 15 candidatures spontanées du tableau d'origine (les 8 pistes « Offre » ont été retirées, migration v4), plus les candidatures du 1er décembre 2026 (migration v5) : Soget, Data Concept, Viapazon et l'offre CEA envoyées, HAROPA PORT abandonnée. Les données déjà enregistrées dans le navigateur sont mises à jour sans toucher une piste déjà avancée à la main.
 
 ## Fonctionnalités
 
