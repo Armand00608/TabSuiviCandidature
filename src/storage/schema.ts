@@ -8,8 +8,9 @@ import { createTracker } from '@/domain/templates';
 import { isValidISODate } from '@/lib/dates';
 import { uid } from '@/lib/id';
 import { REMOVED_STAGE_OFFERS, STAGE_CONTACTS, STAGE_LINKEDIN_CONTACTS, STAGE_NEXT_ACTION_UPDATES } from '@/data/contacts';
+import { STAGE_UPDATES_V5 } from '@/data/sent';
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 const CATEGORIES: StatusCategory[] = ['todo', 'waiting', 'active', 'positive', 'rejected', 'closed'];
 const TONES: Tone[] = ['neutral', 'info', 'warning', 'success', 'danger', 'accent'];
@@ -117,6 +118,7 @@ function migrate(raw: Raw): Raw {
   if (version < 2) raw = addStageContacts(raw);
   else if (version < 3) raw = addStageEmails(raw);
   if (version < 4) raw = removeStageOffers(raw);
+  if (version < 5) raw = applyStageUpdatesV5(raw);
   return raw;
 }
 
@@ -216,5 +218,67 @@ function removeStageOffers(raw: Raw): Raw {
   const applications = raw.applications.filter(
     (a) => !(isObj(a) && stageTrackers.has(a.trackerId) && norm(a.type) === 'offre' && removed.has(norm(a.company))),
   );
+  return { ...raw, applications };
+}
+
+/**
+ * v4 -> v5 : candidatures du 1er décembre 2026. Une piste encore « à faire »
+ * passe au statut indiqué ; une piste que l'utilisateur a déjà fait avancer
+ * n'est pas touchée. Les entreprises absentes du suivi sont ajoutées.
+ */
+function applyStageUpdatesV5(raw: Raw): Raw {
+  if (!Array.isArray(raw.trackers) || !Array.isArray(raw.applications)) return raw;
+  const stage = raw.trackers.filter(isObj).filter((t) => t.kind === 'stage');
+  if (!stage.length) return raw;
+  const stageIds = new Set(stage.map((t) => t.id));
+  const statusesOf = (trackerId: unknown) => {
+    const t = stage.find((s) => s.id === trackerId);
+    return Array.isArray(t?.statuses) ? t.statuses.filter(isObj) : [];
+  };
+  const now = new Date().toISOString();
+  const norm = (v: unknown) => str(v).trim().toLowerCase();
+  const applications = [...raw.applications];
+
+  for (const update of STAGE_UPDATES_V5) {
+    const names = new Set([update.company, ...(update.aliases ?? [])].map(norm));
+    const index = applications.findIndex((a) => isObj(a) && stageIds.has(a.trackerId) && names.has(norm(a.company)));
+    const { statusId, sentAt, ...fields } = update.input;
+
+    if (index === -1) {
+      const trackerId = stage[0].id;
+      if (!statusesOf(trackerId).some((s) => s.id === statusId)) continue;
+      applications.push({
+        ...fields,
+        id: uid('app'),
+        trackerId,
+        company: update.company,
+        statusId,
+        sentAt: sentAt ?? null,
+        nextAction: '',
+        nextActionIsAuto: true,
+        notes: update.note,
+        history: [
+          { id: uid('h'), at: now, kind: 'created', message: 'Candidature ajoutée' },
+          { id: uid('h'), at: now, kind: 'auto', message: update.note },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      });
+      continue;
+    }
+
+    const app = applications[index] as Raw;
+    const statuses = statusesOf(app.trackerId);
+    const current = statuses.find((s) => s.id === app.statusId);
+    if (!statuses.some((s) => s.id === statusId) || (current && current.category !== 'todo')) continue;
+    const next: Raw = { ...app, statusId, nextAction: '', nextActionIsAuto: true, updatedAt: now };
+    if (sentAt && !date(app.sentAt)) next.sentAt = sentAt;
+    for (const [key, value] of Object.entries(fields)) if (!str(app[key]).trim()) next[key] = value;
+    const notes = str(app.notes).trim();
+    next.notes = notes.includes(update.note) ? notes : [notes, update.note].filter(Boolean).join('\n');
+    const history = Array.isArray(app.history) ? app.history : [];
+    next.history = [...history, { id: uid('h'), at: now, kind: 'status', message: update.note }];
+    applications[index] = next;
+  }
   return { ...raw, applications };
 }

@@ -10,6 +10,7 @@ import { createApplication } from '@/domain/application';
 import { createTracker } from '@/domain/templates';
 import { CURRENT_SCHEMA_VERSION } from '@/storage/schema';
 import { STAGE_CONTACTS } from './contacts';
+import { STAGE_UPDATES_V5 } from './sent';
 
 const STAGE_ROWS: NewApplicationInput[] = [
   { company: 'Soget', city: 'Le Havre', type: 'Spontanée', position: 'Données portuaires critiques', nextAction: 'Écrire à Julien Prével et demander le manager data/IT', notes: "Partenaire de l'École 42 Le Havre" },
@@ -34,6 +35,19 @@ export function buildSeedData(clock: Clock = { today: today(), now: new Date().t
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     trackers: [tracker],
-    applications: STAGE_ROWS.map((row) => createApplication(tracker, { ...row, ...STAGE_CONTACTS[row.company ?? ''] }, clock)),
+    applications: withUpdates(STAGE_ROWS).map((row) => createApplication(tracker, { ...row, ...STAGE_CONTACTS[row.company ?? ''] }, clock)),
   };
+}
+
+/** Applique les candidatures du 1er décembre 2026 aux lignes d'origine et ajoute les nouvelles pistes. */
+function withUpdates(rows: NewApplicationInput[]): NewApplicationInput[] {
+  const used = new Set<string>();
+  const merged = rows.map((row) => {
+    const update = STAGE_UPDATES_V5.find((u) => [u.company, ...(u.aliases ?? [])].includes(row.company ?? ''));
+    if (!update) return row;
+    used.add(update.company);
+    return { ...row, ...update.input, nextAction: '', notes: [row.notes, update.note].filter(Boolean).join('\n') };
+  });
+  const added = STAGE_UPDATES_V5.filter((u) => !used.has(u.company)).map((u) => ({ company: u.company, ...u.input, notes: u.note }));
+  return [...merged, ...added];
 }

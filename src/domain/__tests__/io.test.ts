@@ -4,7 +4,7 @@ import { parseLooseDate } from '@/lib/dates';
 import { createTracker } from '../templates';
 import { fillEmptyFields, guessColumns, rowsToApplications } from '../tableIO';
 import { createApplication } from '../application';
-import { STAGE_LINKEDIN_CONTACTS } from '@/data/contacts';
+import { STAGE_CONTACTS, STAGE_LINKEDIN_CONTACTS } from '@/data/contacts';
 import { splitLinks } from '@/lib/links';
 import { normalizeAppData } from '@/storage/schema';
 import { buildSeedData } from '@/data/seed';
@@ -60,8 +60,8 @@ describe('import de tableau', () => {
 describe('schéma', () => {
   it('les données de démarrage sont valides et stables', () => {
     const seed = buildSeedData();
-    expect(seed.applications).toHaveLength(15);
-    expect(seed.applications.every((a) => a.type === 'Spontanée')).toBe(true);
+    expect(seed.applications).toHaveLength(18);
+    expect(seed.applications.filter((a) => a.type !== 'Spontanée').map((a) => a.company)).toEqual(['CEA']);
     expect(normalizeAppData(JSON.parse(JSON.stringify(seed)))).toEqual(seed);
   });
 
@@ -71,7 +71,7 @@ describe('schéma', () => {
     raw.applications[0].trackerId = 'inexistant';
     raw.applications[1].statusId = 'nope';
     const data = normalizeAppData(raw);
-    expect(data.applications).toHaveLength(14);
+    expect(data.applications).toHaveLength(17);
     expect(data.applications[0].statusId).toBe('a_contacter');
   });
 
@@ -96,9 +96,11 @@ describe('compléter une candidature existante', () => {
 });
 
 describe('contacts des données de départ', () => {
-  it('chaque piste du suivi Stage a un contact', () => {
+  it('chaque piste d’origine du suivi Stage a un contact', () => {
     const { applications } = buildSeedData({ today: '2026-11-17', now: '2026-11-17T10:00:00.000Z' });
-    expect(applications.filter((a) => !a.contactName || !a.contactInfo).map((a) => a.company)).toEqual([]);
+    const origine = applications.filter((a) => a.company in STAGE_CONTACTS);
+    expect(origine).toHaveLength(15);
+    expect(origine.filter((a) => !a.contactName || !a.contactInfo).map((a) => a.company)).toEqual([]);
   });
 });
 
@@ -118,8 +120,8 @@ describe('migration v1 -> v2 : contacts du stage', () => {
   it('ajoute les contacts sans écraser ce qui est renseigné', () => {
     const { applications, schemaVersion } = normalizeAppData(v1());
     const get = (c: string) => applications.find((a) => a.company === c)!;
-    expect(schemaVersion).toBe(4);
-    expect(applications.every((a) => a.contactInfo.includes('https://www.linkedin.com/'))).toBe(true);
+    expect(schemaVersion).toBe(5);
+    expect(applications.filter((a) => a.company in STAGE_CONTACTS).every((a) => a.contactInfo.includes('https://www.linkedin.com/'))).toBe(true);
     expect(get('Zama').contactInfo).toMatch(/^pascal\.paillier@zama\.ai /);
     expect(get('Wiremind').contactName).toContain('Constant Roques');
     expect(get('Wiremind').nextAction).toBe('Écrire à Constant Roques');
@@ -139,7 +141,7 @@ describe('migration v1 -> v2 : contacts du stage', () => {
 describe('migration v2 -> v3 : emails probables', () => {
   const v2 = () => {
     const data = buildSeedData({ today: '2026-11-17', now: '2026-11-17T10:00:00.000Z' });
-    const apps = data.applications.map((a) => ({ ...a, contactInfo: STAGE_LINKEDIN_CONTACTS[a.company].contactInfo }));
+    const apps = data.applications.map((a) => ({ ...a, contactInfo: STAGE_LINKEDIN_CONTACTS[a.company]?.contactInfo ?? a.contactInfo }));
     apps.find((a) => a.company === 'Astran')!.contactInfo = 'saisi@main.fr';
     return JSON.parse(JSON.stringify({ ...data, schemaVersion: 2, applications: apps }));
   };
@@ -178,10 +180,43 @@ describe('migration v3 -> v4 : retrait des offres', () => {
   it('retire les offres du tableau d’origine et garde le reste', () => {
     const { applications, schemaVersion } = normalizeAppData(v3());
     const companies = applications.map((a) => a.company);
-    expect(schemaVersion).toBe(4);
+    expect(schemaVersion).toBe(5);
     expect(companies).not.toContain('Enedis');
-    expect(companies).not.toContain('CEA');
     expect(companies).toContain('Autre SA');
-    expect(applications.filter((a) => a.type === 'Spontanée')).toHaveLength(15);
+    // L'offre CEA d'origine est retirée en v4, puis la candidature envoyée est ajoutée en v5.
+    expect(applications.filter((a) => a.company === 'CEA').map((a) => a.position)).toEqual([
+      'Stage BUT Traitements des données, réf. 2026-42070',
+    ]);
+  });
+});
+
+describe('migration v4 -> v5 : candidatures du 1er décembre 2026', () => {
+  const nouvelles = ['Viapazon', 'CEA', 'HAROPA PORT'];
+  const v4 = () => {
+    const data = buildSeedData({ today: '2026-11-17', now: '2026-11-17T10:00:00.000Z' });
+    const apps = data.applications
+      .filter((a) => !nouvelles.includes(a.company))
+      .map((a) => ({ ...a, statusId: 'a_contacter', sentAt: null, link: a.company === 'Soget' ? '' : a.link }));
+    apps.find((a) => a.company === 'Data Concept')!.statusId = 'entretien';
+    return JSON.parse(JSON.stringify({ ...data, schemaVersion: 4, applications: apps }));
+  };
+
+  it('passe les pistes à faire en envoyée et ajoute les nouvelles', () => {
+    const { applications, schemaVersion } = normalizeAppData(v4());
+    const get = (c: string) => applications.find((a) => a.company === c)!;
+    expect(schemaVersion).toBe(5);
+    expect(get('Soget')).toMatchObject({ statusId: 'envoyee', sentAt: '2026-12-01', link: 'https://www.soget.fr/soget-recrute/' });
+    expect(get('Soget').notes).toMatch(/formulaire de recrutement/);
+    expect(get('Data Concept').statusId).toBe('entretien');
+    expect(get('Viapazon')).toMatchObject({ statusId: 'envoyee', sentAt: '2026-12-01', contactInfo: 'ccolaris@viapazon.com' });
+    expect(get('CEA')).toMatchObject({ statusId: 'envoyee', type: 'Offre' });
+    expect(get('HAROPA PORT')).toMatchObject({ statusId: 'abandonnee', sentAt: null });
+  });
+
+  it('ne duplique rien si les données sont relues', () => {
+    const once = normalizeAppData(v4());
+    const twice = normalizeAppData(JSON.parse(JSON.stringify(once)));
+    expect(twice.applications).toHaveLength(once.applications.length);
+    expect(twice.applications.filter((a) => a.company === 'Viapazon')).toHaveLength(1);
   });
 });
